@@ -32,19 +32,22 @@ func ParseMessage(message string) (Message, error) {
 	// Extract the optional prefix.
 	if strings.HasPrefix(message, ":") {
 		prefix, remaining, found := strings.Cut(message[1:], " ")
+
 		if prefix == "" || !found {
-			return msg, fmt.Errorf("invalid IRC message prefix")
+			return msg, fmt.Errorf("invalid IRC message prefix: %q", prefix)
 		}
+
 		msg.Prefix = prefix
-		message = remaining
+		message = strings.TrimLeft(remaining, " ")
 	}
 
 	// Extract the command.
-	message = strings.TrimLeft(message, " ")
 	command, remaining, _ := strings.Cut(message, " ")
+
 	if !isValidCommand(command) {
-		return msg, fmt.Errorf("invalid IRC message command")
+		return msg, fmt.Errorf("invalid IRC message command: %q", command)
 	}
+
 	msg.Command = strings.ToUpper(command)
 	message = remaining
 
@@ -98,4 +101,19 @@ func isValidCommand(command string) bool {
 	}
 
 	return isLetters || (isDigits && len(command) == 3)
+}
+
+// isNumeric checks if an IRC message command is numeric.
+func isNumericCommand(command string) bool {
+	if len(command) != 3 {
+		return false
+	}
+
+	for _, digit := range command {
+		if digit < '0' || '9' < digit {
+			return false
+		}
+	}
+
+	return true
 }

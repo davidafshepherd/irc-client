@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"os"
 	"strings"
 
 	"github.com/davidafshepherd/irc-client/internal/irc"
@@ -51,28 +52,83 @@ func main() {
 		log.Fatal(err)
 	}
 
-	// Create a scanner to read any incoming IRC messages from the server.
-	scanner := bufio.NewScanner(conn)
+	// Create an IRC client.
+	client := irc.NewClient(conn, nick)
 
-	// Handle the incoming IRC messages from the server.
-	for scanner.Scan() {
-		// Parse the incoming IRC message.
-		msg, err := irc.ParseMessage(scanner.Text())
-		if err != nil {
-			log.Printf("Failed to parse IRC message: %v", err)
-			continue
+	// Create channels for user input and IRC messages.
+	inputs := make(chan string)
+	messages := make(chan string)
+	serverDone := make(chan error, 1)
+	inputDone := make(chan error, 1)
+	done := make(chan struct{})
+	defer close(done)
+
+	// Read user input from the terminal.
+	go func() {
+		scanner := bufio.NewScanner(os.Stdin)
+
+		for scanner.Scan() {
+			select {
+			case inputs <- scanner.Text():
+			case <-done:
+				return
+			}
 		}
 
-		// Handle the incoming IRC message.
-		if err := handleMessage(conn, msg); err != nil {
-			log.Printf("Failed to handle IRC message: %v", err)
-			continue
-		}
-	}
+		inputDone <- scanner.Err()
+	}()
 
-	// Validate that no error occurred when reading from the TCP connection.
-	if err := scanner.Err(); err != nil {
-		log.Fatal(err)
+	// Read IRC messages from the server.
+	go func() {
+		scanner := bufio.NewScanner(conn)
+
+		for scanner.Scan() {
+			select {
+			case messages <- scanner.Text():
+			case <-done:
+				return
+			}
+		}
+
+		serverDone <- scanner.Err()
+	}()
+
+	// Handle user input from the terminal and IRC messages from the server.
+	for {
+		select {
+		// Handle a user input.
+		case input := <-inputs:
+			if err := client.HandleInput(input); err != nil {
+				log.Printf("Failed to handle user input: %v", err)
+			}
+
+		// Handle an IRC message.
+		case raw := <-messages:
+			msg, err := irc.ParseMessage(raw)
+			if err != nil {
+				log.Printf("Failed to parse IRC message: %v", err)
+				continue
+			}
+
+			if err := client.HandleMessage(msg); err != nil {
+				log.Printf("Failed to handle IRC message: %v", err)
+			}
+
+		// Handle the user input stream closing.
+		case err := <-inputDone:
+			if err != nil {
+				log.Printf("Failed to read user input: %v", err)
+			}
+			return
+
+		// Handle the server connection closing.
+		case err := <-serverDone:
+			if err != nil {
+				log.Printf("Failed to read from IRC server: %v", err)
+			}
+			fmt.Println("Disconnected from", server)
+			return
+		}
 	}
 }
 
@@ -101,49 +157,6 @@ func validateArgs(server, nick, user, realname string) error {
 	// Validate the IRC realname.
 	if strings.ContainsAny(realname, "\r\n\x00") {
 		return fmt.Errorf("invalid IRC realname")
-	}
-
-	return nil
-}
-
-// handleMessage handles an incoming IRC message from the server.
-func handleMessage(conn net.Conn, msg irc.Message) error {
-	switch msg.Command {
-	// Handle a NOTICE message.
-	case "NOTICE":
-		// Validate that the NOTICE message contains exactly 2 parameters.
-		if len(msg.Params) != 2 {
-			return fmt.Errorf("invalid NOTICE: expected 2 parameters, got %d", len(msg.Params))
-		}
-
-		fmt.Printf("[NOTICE] %s\n", msg.Params[1])
-
-	// Handle a PING message.
-	case "PING":
-		// Validate that the PING message contains exactly 1 parameter.
-		if len(msg.Params) != 1 {
-			return fmt.Errorf("invalid PING: expected 1 parameter, got %d", len(msg.Params))
-		}
-
-		// Extract and validate the parameter.
-		server := msg.Params[0]
-		if server == "" {
-			return fmt.Errorf("invalid PING: parameter cannot be empty")
-		}
-
-		fmt.Printf("[PING] %s\n", server)
-
-		// Reply with a PONG message.
-		_, err := fmt.Fprintf(conn, "PONG :%s\r\n", server)
-		if err != nil {
-			return fmt.Errorf("failed to send PONG: %w", err)
-		}
-
-		fmt.Printf("[PONG] %s\n", server)
-
-	// Handle other messages.
-	default:
-		fmt.Printf("[%s] %s\n", msg.Command, strings.Join(msg.Params, " "))
 	}
 
 	return nil

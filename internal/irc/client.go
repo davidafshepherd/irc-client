@@ -1,0 +1,354 @@
+package irc
+
+import (
+	"fmt"
+	"io"
+	"strings"
+)
+
+// Client represents an IRC client.
+type Client struct {
+	conn       io.Writer
+	nick       string
+	registered bool
+	channels   map[string]bool
+}
+
+// NewClient creates an IRC client.
+func NewClient(conn io.Writer, nick string) *Client {
+	return &Client{
+		conn:       conn,
+		nick:       nick,
+		registered: false,
+		channels:   make(map[string]bool),
+	}
+}
+
+// send sends an IRC message to the server.
+func (c *Client) send(message string) error {
+	// Validate the message length.
+	if 510 < len(message) {
+		return fmt.Errorf("IRC message exceeds maximum length of 512 bytes")
+	}
+
+	// Validate the message characters.
+	if strings.ContainsAny(message, "\r\n\x00") {
+		return fmt.Errorf("IRC message contains invalid characters")
+	}
+
+	// Send the message with its CRLF terminator.
+	_, err := fmt.Fprintf(c.conn, "%s\r\n", message)
+	if err != nil {
+		return fmt.Errorf("failed to send IRC message: %w", err)
+	}
+
+	return nil
+}
+
+// HandleInput handles a user input from the terminal.
+func (c *Client) HandleInput(input string) error {
+	// Validate the input characters.
+	if strings.ContainsAny(input, "\r\n\x00") {
+		return fmt.Errorf("user input contains invalid characters")
+	}
+
+	// Extract the command and its arguments.
+	fields := strings.Fields(input)
+
+	// Handle an empty input.
+	if len(fields) == 0 {
+		return nil
+	}
+
+	switch strings.ToLower(fields[0]) {
+	// Handle the join command.
+	case "/join":
+		if len(fields) != 2 {
+			return fmt.Errorf("usage: /join <channel>")
+		}
+
+		channel := fields[1]
+
+		if !isValidChannel(channel) {
+			return fmt.Errorf("invalid IRC channel: %q", channel)
+		}
+
+		if c.channels[channel] {
+			return fmt.Errorf("already joined %s", channel)
+		}
+
+		if err := c.send("JOIN " + channel); err != nil {
+			return err
+		}
+
+	// Handle the part command.
+	case "/part":
+		if len(fields) != 2 {
+			return fmt.Errorf("usage: /part <channel>")
+		}
+
+		channel := fields[1]
+
+		if !isValidChannel(channel) {
+			return fmt.Errorf("invalid IRC channel: %q", channel)
+		}
+
+		if !c.channels[channel] {
+			return fmt.Errorf("not currently in %s", channel)
+		}
+
+		if err := c.send("PART " + channel); err != nil {
+			return err
+		}
+
+	// Handle unknown commands.
+	default:
+		return fmt.Errorf("unknown command: %q", fields[0])
+	}
+
+	return nil
+}
+
+// HandleMessage handles an IRC message from the server.
+func (c *Client) HandleMessage(msg Message) error {
+	switch {
+	// Handle a NOTICE message.
+	case msg.Command == "NOTICE":
+		if len(msg.Params) != 2 {
+			return fmt.Errorf("invalid NOTICE: expected 2 parameters, got %d", len(msg.Params))
+		}
+
+		origin := extractNick(msg.Prefix)
+		target := msg.Params[0]
+		text := msg.Params[1]
+
+		if origin == "" {
+			origin = "server"
+		}
+
+		if target == "" {
+			return fmt.Errorf("invalid NOTICE: target cannot be empty")
+		}
+
+		if text == "" {
+			return fmt.Errorf("invalid NOTICE: text cannot be empty")
+		}
+
+		fmt.Printf("[NOTICE] %s -> %s: %s\n", origin, target, text)
+
+	// Handle a PING message.
+	case msg.Command == "PING":
+		if len(msg.Params) != 1 {
+			return fmt.Errorf("invalid PING: expected 1 parameter, got %d", len(msg.Params))
+		}
+
+		if msg.Params[0] == "" {
+			return fmt.Errorf("invalid PING: server cannot be empty")
+		}
+
+		fmt.Printf("[PING] %s\n", msg.Params[0])
+
+		if err := c.send("PONG :" + msg.Params[0]); err != nil {
+			return err
+		}
+
+		fmt.Printf("[PONG] %s\n", msg.Params[0])
+
+	// Handle a JOIN message.
+	case msg.Command == "JOIN":
+		if msg.Prefix == "" {
+			return fmt.Errorf("invalid JOIN: prefix cannot be empty")
+		}
+
+		if len(msg.Params) != 1 {
+			return fmt.Errorf("invalid JOIN: expected 1 parameter, got %d", len(msg.Params))
+		}
+
+		if msg.Params[0] == "" {
+			return fmt.Errorf("invalid JOIN: channel cannot be empty")
+		}
+
+		nick := extractNick(msg.Prefix)
+		channel := msg.Params[0]
+
+		if nick == "" {
+			return fmt.Errorf("invalid JOIN: nickname cannot be empty")
+		}
+
+		if equalIRC(c.nick, nick) {
+			c.channels[channel] = true
+		}
+
+		fmt.Printf("[JOIN] %s joined %s\n", nick, channel)
+
+	// Handle a PART message.
+	case msg.Command == "PART":
+		if msg.Prefix == "" {
+			return fmt.Errorf("invalid PART: prefix cannot be empty")
+		}
+
+		if len(msg.Params) < 1 || 2 < len(msg.Params) {
+			return fmt.Errorf("invalid PART: expected 1 or 2 parameters, got %d", len(msg.Params))
+		}
+
+		if msg.Params[0] == "" {
+			return fmt.Errorf("invalid PART: channel cannot be empty")
+		}
+
+		nick := extractNick(msg.Prefix)
+		channel := msg.Params[0]
+
+		if nick == "" {
+			return fmt.Errorf("invalid PART: nickname cannot be empty")
+		}
+
+		if equalIRC(c.nick, nick) {
+			delete(c.channels, msg.Params[0])
+		}
+
+		if len(msg.Params) == 2 && msg.Params[1] != "" {
+			fmt.Printf("[PART] %s left %s (%s)\n", nick, channel, msg.Params[1])
+		} else {
+			fmt.Printf("[PART] %s left %s\n", nick, channel)
+		}
+
+	// Handle a NICK message.
+	case msg.Command == "NICK":
+		if msg.Prefix == "" {
+			return fmt.Errorf("invalid NICK: prefix cannot be empty")
+		}
+
+		if len(msg.Params) != 1 {
+			return fmt.Errorf("invalid NICK: expected 1 parameter, got %d", len(msg.Params))
+		}
+
+		oldNick := extractNick(msg.Prefix)
+		newNick := msg.Params[0]
+
+		if oldNick == "" {
+			return fmt.Errorf("invalid NICK: old nickname cannot be empty")
+		}
+
+		if newNick == "" {
+			return fmt.Errorf("invalid NICK: new nickname cannot be empty")
+		}
+
+		if equalIRC(c.nick, oldNick) {
+			c.nick = newNick
+		}
+
+		fmt.Printf("[NICK] %s is now known as %s\n", oldNick, newNick)
+
+	// Handle a RPL_WELCOME message.
+	case msg.Command == "001":
+		if msg.Prefix == "" {
+			return fmt.Errorf("invalid 001: prefix cannot be empty")
+		}
+
+		if len(msg.Params) != 2 {
+			return fmt.Errorf("invalid 001: expected 2 parameters, got %d", len(msg.Params))
+		}
+
+		if msg.Params[0] == "" {
+			return fmt.Errorf("invalid 001: nickname cannot be empty")
+		}
+
+		if msg.Params[1] == "" {
+			return fmt.Errorf("invalid 001: welcome message cannot be empty")
+		}
+
+		c.nick = msg.Params[0]
+		c.registered = true
+
+		fmt.Printf("[001] %s\n", msg.Params[1])
+
+	// Handle a numeric message.
+	case isNumericCommand(msg.Command):
+		if msg.Prefix == "" {
+			return fmt.Errorf("invalid %s: prefix cannot be empty", msg.Command)
+		}
+
+		if len(msg.Params) < 1 {
+			return fmt.Errorf("invalid %s: expected at least 1 parameter, got %d", msg.Command, len(msg.Params))
+		}
+
+		if msg.Params[0] == "" {
+			return fmt.Errorf("invalid %s: nickname cannot be empty", msg.Command)
+		}
+
+		if (!c.registered && msg.Params[0] != "*") || (c.registered && !equalIRC(c.nick, msg.Params[0])) {
+			return fmt.Errorf("invalid %s: unexpected nickname %q", msg.Command, msg.Params[0])
+		}
+
+		// Handle an ERR_NOSUCHCHANNEL and ERR_NOTONCHANNEL message.
+		if msg.Command == "403" || msg.Command == "442" {
+			if len(msg.Params) != 3 {
+				return fmt.Errorf("invalid %s: expected 3 parameters, got %d", msg.Command, len(msg.Params))
+			}
+
+			if msg.Params[1] == "" {
+				return fmt.Errorf("invalid %s: channel cannot be empty", msg.Command)
+			}
+
+			if msg.Params[2] == "" {
+				return fmt.Errorf("invalid %s: message cannot be empty", msg.Command)
+			}
+
+			delete(c.channels, msg.Params[1])
+		}
+
+		fmt.Printf("[%s] %s\n", msg.Command, strings.Join(msg.Params[1:], " "))
+
+	// Handle other messages.
+	default:
+		fmt.Printf("[%s] %s\n", msg.Command, strings.Join(msg.Params, " "))
+	}
+
+	return nil
+}
+
+// isValidChannel validates an IRC channel name.
+func isValidChannel(channel string) bool {
+	if len(channel) < 2 || 50 < len(channel) {
+		return false
+	}
+
+	if !strings.ContainsRune("#&+!", rune(channel[0])) {
+		return false
+	}
+
+	return !strings.ContainsAny(channel, " \t\r\n\x00\x07,:")
+}
+
+// extractNick extracts the nickname from an IRC message prefix.
+func extractNick(prefix string) string {
+	nickAndUser, _, _ := strings.Cut(prefix, "@")
+	nick, _, _ := strings.Cut(nickAndUser, "!")
+
+	return nick
+}
+
+// normaliseIRC normalizes an IRC nickname or channel name using RFC 2812 case mapping.
+func normaliseIRC(name string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case 'A' <= r && r <= 'Z':
+			return r + ('a' - 'A')
+		case r == '[':
+			return '{'
+		case r == ']':
+			return '}'
+		case r == '\\':
+			return '|'
+		case r == '~':
+			return '^'
+		default:
+			return r
+		}
+	}, name)
+}
+
+// equalIRC compares two IRC nicknames or channel names using RFC 2812 case mapping.
+func equalIRC(a, b string) bool {
+	return normaliseIRC(a) == normaliseIRC(b)
+}
