@@ -69,11 +69,11 @@ func (c *Client) HandleInput(input string) error {
 
 		channel := fields[1]
 
-		if !isValidChannel(channel) {
+		if !IsValidChannel(channel) {
 			return fmt.Errorf("invalid IRC channel: %q", channel)
 		}
 
-		if c.channels[channel] {
+		if c.channels[normaliseIRC(channel)] {
 			return fmt.Errorf("already joined %s", channel)
 		}
 
@@ -89,15 +89,35 @@ func (c *Client) HandleInput(input string) error {
 
 		channel := fields[1]
 
-		if !isValidChannel(channel) {
+		if !IsValidChannel(channel) {
 			return fmt.Errorf("invalid IRC channel: %q", channel)
 		}
 
-		if !c.channels[channel] {
+		if !c.channels[normaliseIRC(channel)] {
 			return fmt.Errorf("not currently in %s", channel)
 		}
 
 		if err := c.send("PART " + channel); err != nil {
+			return err
+		}
+
+	// Handle the nick command.
+	case "/nick":
+		if len(fields) != 2 {
+			return fmt.Errorf("usage: /nick <nickname>")
+		}
+
+		nick := fields[1]
+
+		if !IsValidNick(nick) {
+			return fmt.Errorf("invalid IRC nickname: %q", nick)
+		}
+
+		if equalIRC(c.nick, nick) {
+			return fmt.Errorf("already using %s", nick)
+		}
+
+		if err := c.send("NICK " + nick); err != nil {
 			return err
 		}
 
@@ -112,29 +132,28 @@ func (c *Client) HandleInput(input string) error {
 // HandleMessage handles an IRC message from the server.
 func (c *Client) HandleMessage(msg Message) error {
 	switch {
-	// Handle a NOTICE message.
-	case msg.Command == "NOTICE":
+	// Handle a RPL_WELCOME message.
+	case msg.Command == "001":
+		if msg.Prefix == "" {
+			return fmt.Errorf("invalid 001: prefix cannot be empty")
+		}
+
 		if len(msg.Params) != 2 {
-			return fmt.Errorf("invalid NOTICE: expected 2 parameters, got %d", len(msg.Params))
+			return fmt.Errorf("invalid 001: expected 2 parameters, got %d", len(msg.Params))
 		}
 
-		origin := extractNick(msg.Prefix)
-		target := msg.Params[0]
-		text := msg.Params[1]
-
-		if origin == "" {
-			origin = "server"
+		if msg.Params[0] == "" {
+			return fmt.Errorf("invalid 001: nickname cannot be empty")
 		}
 
-		if target == "" {
-			return fmt.Errorf("invalid NOTICE: target cannot be empty")
+		if msg.Params[1] == "" {
+			return fmt.Errorf("invalid 001: welcome message cannot be empty")
 		}
 
-		if text == "" {
-			return fmt.Errorf("invalid NOTICE: text cannot be empty")
-		}
+		c.nick = msg.Params[0]
+		c.registered = true
 
-		fmt.Printf("[NOTICE] %s -> %s: %s\n", origin, target, text)
+		fmt.Printf("[001] %s\n", msg.Params[1])
 
 	// Handle a PING message.
 	case msg.Command == "PING":
@@ -176,7 +195,7 @@ func (c *Client) HandleMessage(msg Message) error {
 		}
 
 		if equalIRC(c.nick, nick) {
-			c.channels[channel] = true
+			c.channels[normaliseIRC(channel)] = true
 		}
 
 		fmt.Printf("[JOIN] %s joined %s\n", nick, channel)
@@ -203,7 +222,7 @@ func (c *Client) HandleMessage(msg Message) error {
 		}
 
 		if equalIRC(c.nick, nick) {
-			delete(c.channels, msg.Params[0])
+			delete(c.channels, normaliseIRC(channel))
 		}
 
 		if len(msg.Params) == 2 && msg.Params[1] != "" {
@@ -239,30 +258,31 @@ func (c *Client) HandleMessage(msg Message) error {
 
 		fmt.Printf("[NICK] %s is now known as %s\n", oldNick, newNick)
 
-	// Handle a RPL_WELCOME message.
-	case msg.Command == "001":
-		if msg.Prefix == "" {
-			return fmt.Errorf("invalid 001: prefix cannot be empty")
-		}
-
+	// Handle a NOTICE message.
+	case msg.Command == "NOTICE":
 		if len(msg.Params) != 2 {
-			return fmt.Errorf("invalid 001: expected 2 parameters, got %d", len(msg.Params))
+			return fmt.Errorf("invalid NOTICE: expected 2 parameters, got %d", len(msg.Params))
 		}
 
-		if msg.Params[0] == "" {
-			return fmt.Errorf("invalid 001: nickname cannot be empty")
+		origin := extractNick(msg.Prefix)
+		target := msg.Params[0]
+		text := msg.Params[1]
+
+		if origin == "" {
+			origin = "server"
 		}
 
-		if msg.Params[1] == "" {
-			return fmt.Errorf("invalid 001: welcome message cannot be empty")
+		if target == "" {
+			return fmt.Errorf("invalid NOTICE: target cannot be empty")
 		}
 
-		c.nick = msg.Params[0]
-		c.registered = true
+		if text == "" {
+			return fmt.Errorf("invalid NOTICE: text cannot be empty")
+		}
 
-		fmt.Printf("[001] %s\n", msg.Params[1])
+		fmt.Printf("[NOTICE] %s -> %s: %s\n", origin, target, text)
 
-	// Handle a numeric message.
+		// Handle a numeric message.
 	case isNumericCommand(msg.Command):
 		if msg.Prefix == "" {
 			return fmt.Errorf("invalid %s: prefix cannot be empty", msg.Command)
@@ -308,7 +328,7 @@ func (c *Client) HandleMessage(msg Message) error {
 }
 
 // isValidChannel validates an IRC channel name.
-func isValidChannel(channel string) bool {
+func IsValidChannel(channel string) bool {
 	if len(channel) < 2 || 50 < len(channel) {
 		return false
 	}
@@ -318,6 +338,39 @@ func isValidChannel(channel string) bool {
 	}
 
 	return !strings.ContainsAny(channel, " \t\r\n\x00\x07,:")
+}
+
+// isValidNick validates an IRC nickname.
+func IsValidNick(nick string) bool {
+	if len(nick) < 1 || 9 < len(nick) {
+		return false
+	}
+
+	isLetter := func(r rune) bool {
+		return ('a' <= r && r <= 'z') || ('A' <= r && r <= 'Z')
+	}
+
+	isDigit := func(r rune) bool {
+		return '0' <= r && r <= '9'
+	}
+
+	isSpecial := func(r rune) bool {
+		return strings.ContainsRune("[]\\`_^{|}", r)
+	}
+
+	for i, r := range nick {
+		if i == 0 {
+			if !isLetter(r) && !isSpecial(r) {
+				return false
+			}
+		} else {
+			if !isLetter(r) && !isDigit(r) && !isSpecial(r) && r != '-' {
+				return false
+			}
+		}
+	}
+
+	return true
 }
 
 // extractNick extracts the nickname from an IRC message prefix.

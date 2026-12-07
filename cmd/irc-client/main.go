@@ -145,12 +145,12 @@ func validateArgs(server, nick, user, realname string) error {
 	}
 
 	// Validate the IRC nickname.
-	if strings.ContainsAny(nick, "\r\n\x00") {
+	if !irc.IsValidNick(nick) {
 		return fmt.Errorf("invalid IRC nickname")
 	}
 
 	// Validate the IRC username.
-	if strings.ContainsAny(user, "\r\n\x00") {
+	if strings.ContainsAny(user, " \t\r\n\x00@") {
 		return fmt.Errorf("invalid IRC username")
 	}
 
