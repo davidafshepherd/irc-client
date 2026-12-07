@@ -23,24 +23,6 @@ func TestParseMessage(t *testing.T) {
 			},
 		},
 		{
-			name:    "IRC message with numeric command",
-			message: ":irc.example.net 002 CCIRC :Your host is irc.example.net",
-			expected: Message{
-				Prefix:  "irc.example.net",
-				Command: "002",
-				Params:  []string{"CCIRC", "Your host is irc.example.net"},
-			},
-		},
-		{
-			name:    "IRC message with notice command",
-			message: ":irc.example.net NOTICE * :Looking up your ident...",
-			expected: Message{
-				Prefix:  "irc.example.net",
-				Command: "NOTICE",
-				Params:  []string{"*", "Looking up your ident..."},
-			},
-		},
-		{
 			name:    "IRC message with ping command",
 			message: "PING :irc.example.net",
 			expected: Message{
@@ -57,12 +39,57 @@ func TestParseMessage(t *testing.T) {
 			},
 		},
 		{
-			name:    "IRC message with private message command",
-			message: ":alice!guest@localhost PRIVMSG #chat :Hello everyone!",
+			name:    "IRC message with numeric command",
+			message: ":*.freenode.net 353 david = #cc :@david",
 			expected: Message{
-				Prefix:  "alice!guest@localhost",
-				Command: "PRIVMSG",
-				Params:  []string{"#chat", "Hello everyone!"},
+				Prefix:  "*.freenode.net",
+				Command: "353",
+				Params:  []string{"david", "=", "#cc", "@david"},
+			},
+		},
+		{
+			name:    "IRC message with notice command",
+			message: ":*.freenode.net NOTICE david :*** Ident lookup timed out, using ~guest instead.",
+			expected: Message{
+				Prefix:  "*.freenode.net",
+				Command: "NOTICE",
+				Params:  []string{"david", "*** Ident lookup timed out, using ~guest instead."},
+			},
+		},
+		{
+			name:    "IRC message with mode command",
+			message: ":david!~guest@freenode-kge.qup.pic9tt.IP MODE david :+wRix",
+			expected: Message{
+				Prefix:  "david!~guest@freenode-kge.qup.pic9tt.IP",
+				Command: "MODE",
+				Params:  []string{"david", "+wRix"},
+			},
+		},
+		{
+			name:    "IRC message with join command",
+			message: ":david!~guest@freenode-kge.qup.pic9tt.IP JOIN :#cc",
+			expected: Message{
+				Prefix:  "david!~guest@freenode-kge.qup.pic9tt.IP",
+				Command: "JOIN",
+				Params:  []string{"#cc"},
+			},
+		},
+		{
+			name:    "IRC message with part command",
+			message: ":david!~guest@freenode-kge.qup.pic9tt.IP PART :#cc",
+			expected: Message{
+				Prefix:  "david!~guest@freenode-kge.qup.pic9tt.IP",
+				Command: "PART",
+				Params:  []string{"#cc"},
+			},
+		},
+		{
+			name:    "IRC message with nick command",
+			message: ":Guest4454!~guest@freenode-kge.qup.pic9tt.IP NICK :JohnC",
+			expected: Message{
+				Prefix:  "Guest4454!~guest@freenode-kge.qup.pic9tt.IP",
+				Command: "NICK",
+				Params:  []string{"JohnC"},
 			},
 		},
 		{
@@ -357,6 +384,92 @@ func TestIsValidCommand(t *testing.T) {
 
 			if got != test.expected {
 				t.Errorf("expected %+v, got %+v", test.expected, got)
+			}
+		})
+	}
+}
+
+func TestIsNumericCommand(t *testing.T) {
+	// Construct the tests.
+	tests := []struct {
+		name     string
+		command  string
+		expected bool
+	}{
+		{
+			name:     "minimum numeric command",
+			command:  "000",
+			expected: true,
+		},
+		{
+			name:     "maximum numeric command",
+			command:  "999",
+			expected: true,
+		},
+		{
+			name:     "numeric command with leading zeros",
+			command:  "001",
+			expected: true,
+		},
+		{
+			name:     "numeric command",
+			command:  "433",
+			expected: true,
+		},
+		{
+			name:     "empty command",
+			command:  "",
+			expected: false,
+		},
+		{
+			name:     "single digit command",
+			command:  "1",
+			expected: false,
+		},
+		{
+			name:     "two digit command",
+			command:  "01",
+			expected: false,
+		},
+		{
+			name:     "four digit command",
+			command:  "1234",
+			expected: false,
+		},
+		{
+			name:     "command with uppercase letters",
+			command:  "ABC",
+			expected: false,
+		},
+		{
+			name:     "command with lowercase letters",
+			command:  "abc",
+			expected: false,
+		},
+		{
+			name:     "numeric command with a letter",
+			command:  "12A",
+			expected: false,
+		},
+		{
+			name:     "numeric command with a space",
+			command:  "1 2",
+			expected: false,
+		},
+		{
+			name:     "numeric command with punctuation",
+			command:  "1.2",
+			expected: false,
+		},
+	}
+
+	// Run the tests.
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := isNumericCommand(test.command)
+
+			if got != test.expected {
+				t.Errorf("expected %v, got %v", test.expected, got)
 			}
 		})
 	}
