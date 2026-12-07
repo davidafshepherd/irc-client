@@ -53,10 +53,22 @@ func TestHandleInput(t *testing.T) {
 			wantErr:  true,
 		},
 		{
+			name:     "join while already in channel with different IRC casing",
+			input:    "/join #CC",
+			channels: []string{"#cc"},
+			wantErr:  true,
+		},
+		{
 			name:     "part channel",
 			input:    "/part #cc",
 			channels: []string{"#cc"},
 			expected: "PART #cc\r\n",
+		},
+		{
+			name:     "part channel with different IRC casing",
+			input:    "/part #CC",
+			channels: []string{"#cc"},
+			expected: "PART #CC\r\n",
 		},
 		{
 			name:     "part one of multiple channels",
@@ -81,8 +93,38 @@ func TestHandleInput(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name:    "part with multiple channels",
+			input:   "/part #cc,#golang",
+			wantErr: true,
+		},
+		{
 			name:    "part while not in channel",
 			input:   "/part #cc",
+			wantErr: true,
+		},
+		{
+			name:     "nick",
+			input:    "/nick OtherNick",
+			expected: "NICK OtherNick\r\n",
+		},
+		{
+			name:    "nick without nickname",
+			input:   "/nick",
+			wantErr: true,
+		},
+		{
+			name:    "nick with too many arguments",
+			input:   "/nick david OtherNick",
+			wantErr: true,
+		},
+		{
+			name:    "nick with invalid nickname",
+			input:   "/nick 123John",
+			wantErr: true,
+		},
+		{
+			name:    "nick with current nickname",
+			input:   "/nick david",
 			wantErr: true,
 		},
 		{
@@ -218,6 +260,14 @@ func TestHandleMessage(t *testing.T) {
 			expectedChannels: []string{"#cc"},
 		},
 		{
+			name:             "client joins channel with different IRC casing",
+			message:          ":david!guest@localhost JOIN :#CC",
+			nick:             "david",
+			channels:         []string{},
+			expectedNick:     "david",
+			expectedChannels: []string{"#cc"},
+		},
+		{
 			name:             "client joins another channel",
 			message:          ":david!guest@localhost JOIN :#golang",
 			nick:             "david",
@@ -236,6 +286,14 @@ func TestHandleMessage(t *testing.T) {
 		{
 			name:             "client leaves channel",
 			message:          ":david!guest@localhost PART :#cc",
+			nick:             "david",
+			channels:         []string{"#cc"},
+			expectedNick:     "david",
+			expectedChannels: []string{},
+		},
+		{
+			name:             "client leaves channel with different IRC casing",
+			message:          ":david!guest@localhost PART :#CC",
 			nick:             "david",
 			channels:         []string{"#cc"},
 			expectedNick:     "david",
@@ -266,19 +324,19 @@ func TestHandleMessage(t *testing.T) {
 			expectedNick: "JohnC",
 		},
 		{
-			name:               "another user changes nickname",
-			message:            ":Alice!guest@localhost NICK :JohnC",
-			nick:               "david",
-			registered:         true,
-			expectedNick:       "david",
-			expectedRegistered: true,
-		},
-		{
 			name:               "client changes nickname with different IRC casing",
 			message:            ":DAVID!guest@localhost NICK :JohnC",
 			nick:               "david",
 			registered:         true,
 			expectedNick:       "JohnC",
+			expectedRegistered: true,
+		},
+		{
+			name:               "another user changes nickname",
+			message:            ":Alice!guest@localhost NICK :JohnC",
+			nick:               "david",
+			registered:         true,
+			expectedNick:       "david",
 			expectedRegistered: true,
 		},
 		{
@@ -594,7 +652,78 @@ func TestIsValidChannel(t *testing.T) {
 	// Run the tests.
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got := isValidChannel(test.channel)
+			got := IsValidChannel(test.channel)
+
+			if got != test.expected {
+				t.Errorf("expected %v, got %v", test.expected, got)
+			}
+		})
+	}
+}
+
+func TestIsValidNick(t *testing.T) {
+	// Construct the tests.
+	tests := []struct {
+		name     string
+		nick     string
+		expected bool
+	}{
+		{
+			name:     "valid nickname",
+			nick:     "JohnC",
+			expected: true,
+		},
+		{
+			name:     "valid nickname with numbers",
+			nick:     "John123",
+			expected: true,
+		},
+		{
+			name:     "valid nickname with hyphen",
+			nick:     "John-C",
+			expected: true,
+		},
+		{
+			name:     "valid nickname with special characters",
+			nick:     "[John]",
+			expected: true,
+		},
+		{
+			name:     "empty nickname",
+			nick:     "",
+			expected: false,
+		},
+		{
+			name:     "nickname exceeding maximum length",
+			nick:     "abcdefghijklmnopqrstuvwxyz12345",
+			expected: false,
+		},
+		{
+			name:     "nickname starting with number",
+			nick:     "123John",
+			expected: false,
+		},
+		{
+			name:     "nickname starting with hyphen",
+			nick:     "-John",
+			expected: false,
+		},
+		{
+			name:     "nickname containing spaces",
+			nick:     "John C",
+			expected: false,
+		},
+		{
+			name:     "nickname containing invalid characters",
+			nick:     "John!",
+			expected: false,
+		},
+	}
+
+	// Run the tests.
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := IsValidNick(test.nick)
 
 			if got != test.expected {
 				t.Errorf("expected %v, got %v", test.expected, got)
