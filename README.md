@@ -2,7 +2,7 @@
 
 - [cmd/irc-client](cmd/irc-client) contains the entry point of the application.
 - [internal/irc](internal/irc) contains the IRC client implementation:
-  - [message.go](internal/irc/message.go) defines IRC messages and parses incoming IRC messages into their prefix, command and parameters.
+  - [message.go](internal/irc/message.go) parses incoming IRC messages into their prefix, command and parameters.
   - [client.go](internal/irc/client.go) manages the client state, sends IRC commands and handles incoming IRC messages.
 #
 To start the IRC client, run:
