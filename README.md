@@ -11,7 +11,7 @@ To start the IRC client, run:
 go run ./cmd/irc-client -server <server_address> -nick <nickname> -user <username> -realname <realname>
 ```
 
-The client connects to the specified IRC server over TCP and registers using the supplied nickname, username and real name. The `-user` and `-realname` flags are optional, defaulting to `guest` and the supplied nickname, respectively. The client also handles server PING messages and responds with PONG messages to maintain the connection.
+The client connects to the specified IRC server over TCP and registers using the supplied nickname, username and real name. The `-user` and `-realname` flags are optional, defaulting to `guest` and the supplied nickname, respectively. The client also handles server PING messages and responds with PONG messages to maintain the TCP connection.
 
 Once connected, the client supports the following commands:
 
@@ -30,4 +30,5 @@ To run the tests, run:
 go test ./...
 ```
 
-This project requires **Go 1.27.3 or later** and **Perl** (tested with **v5.42.3**).
+This project implements a subset of the protocol described in [RFC 2812](https://datatracker.ietf.org/doc/html/rfc2812).
+It requires **Go 1.27.3 or later**.
