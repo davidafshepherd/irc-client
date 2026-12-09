@@ -2,6 +2,7 @@ package irc
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -115,6 +116,27 @@ func TestHandleInput(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name:     "quit without message",
+			input:    "/quit",
+			nick:     "david",
+			channel:  "",
+			expected: "QUIT\r\n",
+		},
+		{
+			name:     "quit with message",
+			input:    "/quit Bye bye!",
+			nick:     "david",
+			channel:  "",
+			expected: "QUIT :Bye bye!\r\n",
+		},
+		{
+			name:     "quit with leading and trailing message spaces",
+			input:    "/quit   Bye bye!  ",
+			nick:     "david",
+			channel:  "#cc",
+			expected: "QUIT :Bye bye!\r\n",
+		},
+		{
 			name:    "unknown command",
 			input:   "/unknown",
 			nick:    "david",
@@ -218,7 +240,7 @@ func TestHandleInput(t *testing.T) {
 				return
 			}
 
-			if err != nil {
+			if err != nil && !errors.Is(err, ErrQuit) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 
@@ -567,6 +589,46 @@ func TestHandleMessage(t *testing.T) {
 			expectedRegistered: true,
 			expectedChannel:    "",
 			wantErr:            true,
+		},
+		{
+			name:               "client quits with message",
+			message:            ":JohnC!~guest@localhost QUIT :Quit: Bye bye!",
+			nick:               "david",
+			registered:         true,
+			channel:            "",
+			expectedNick:       "david",
+			expectedRegistered: true,
+			expectedChannel:    "",
+		},
+		{
+			name:               "client quits without message",
+			message:            ":JohnC!~guest@localhost QUIT",
+			nick:               "david",
+			registered:         true,
+			channel:            "",
+			expectedNick:       "david",
+			expectedRegistered: true,
+			expectedChannel:    "",
+		},
+		{
+			name:            "QUIT without prefix",
+			message:         "QUIT :Bye bye!",
+			nick:            "david",
+			registered:      true,
+			channel:         "",
+			expectedNick:    "david",
+			expectedChannel: "",
+			wantErr:         true,
+		},
+		{
+			name:            "QUIT with too many parameters",
+			message:         ":JohnC!~guest@localhost QUIT extra :Bye bye!",
+			nick:            "david",
+			registered:      true,
+			channel:         "",
+			expectedNick:    "david",
+			expectedChannel: "",
+			wantErr:         true,
 		},
 		{
 			name:               "no such channel removes channel",
