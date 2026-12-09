@@ -11,153 +11,191 @@ func TestHandleInput(t *testing.T) {
 	tests := []struct {
 		name     string
 		input    string
-		channels []string
+		nick     string
+		channel  string
 		expected string
 		wantErr  bool
 	}{
 		{
 			name:     "join channel",
 			input:    "/join #cc",
+			nick:     "david",
+			channel:  "",
 			expected: "JOIN #cc\r\n",
-		},
-		{
-			name:     "join another channel",
-			input:    "/join #golang",
-			channels: []string{"#cc"},
-			expected: "JOIN #golang\r\n",
 		},
 		{
 			name:    "join without channel",
 			input:   "/join",
+			nick:    "david",
+			channel: "",
 			wantErr: true,
 		},
 		{
 			name:    "join with too many arguments",
 			input:   "/join #cc #golang",
+			nick:    "david",
+			channel: "",
+			wantErr: true,
+		},
+		{
+			name:    "join while in a channel",
+			input:   "/join #golang",
+			nick:    "david",
+			channel: "#cc",
 			wantErr: true,
 		},
 		{
 			name:    "join with invalid channel",
 			input:   "/join invalid",
+			nick:    "david",
+			channel: "",
 			wantErr: true,
 		},
 		{
 			name:    "join with multiple channels",
 			input:   "/join #cc,#golang",
+			nick:    "david",
+			channel: "",
 			wantErr: true,
-		},
-		{
-			name:     "join while already in channel",
-			input:    "/join #cc",
-			channels: []string{"#cc"},
-			wantErr:  true,
-		},
-		{
-			name:     "join while already in channel with different IRC casing",
-			input:    "/join #CC",
-			channels: []string{"#cc"},
-			wantErr:  true,
 		},
 		{
 			name:     "part channel",
-			input:    "/part #cc",
-			channels: []string{"#cc"},
+			input:    "/part",
+			nick:     "david",
+			channel:  "#cc",
 			expected: "PART #cc\r\n",
 		},
 		{
-			name:     "part channel with different IRC casing",
-			input:    "/part #CC",
-			channels: []string{"#cc"},
-			expected: "PART #CC\r\n",
-		},
-		{
-			name:     "part one of multiple channels",
-			input:    "/part #cc",
-			channels: []string{"#cc", "#golang"},
-			expected: "PART #cc\r\n",
-		},
-		{
-			name:    "part without channel",
-			input:   "/part",
-			wantErr: true,
-		},
-		{
-			name:     "part with too many arguments",
-			input:    "/part #cc #golang",
-			channels: []string{"#cc"},
-			wantErr:  true,
-		},
-		{
-			name:    "part with invalid channel",
-			input:   "/part invalid",
-			wantErr: true,
-		},
-		{
-			name:    "part with multiple channels",
-			input:   "/part #cc,#golang",
-			wantErr: true,
-		},
-		{
-			name:    "part while not in channel",
+			name:    "part with too many arguments",
 			input:   "/part #cc",
+			nick:    "david",
+			channel: "#cc",
+			wantErr: true,
+		},
+		{
+			name:    "part while not in a channel",
+			input:   "/part",
+			nick:    "david",
+			channel: "",
 			wantErr: true,
 		},
 		{
 			name:     "nick",
 			input:    "/nick OtherNick",
+			nick:     "david",
+			channel:  "",
 			expected: "NICK OtherNick\r\n",
 		},
 		{
 			name:    "nick without nickname",
 			input:   "/nick",
+			nick:    "david",
+			channel: "",
 			wantErr: true,
 		},
 		{
 			name:    "nick with too many arguments",
 			input:   "/nick david OtherNick",
+			nick:    "david",
+			channel: "",
 			wantErr: true,
 		},
 		{
 			name:    "nick with invalid nickname",
 			input:   "/nick 123John",
+			nick:    "david",
+			channel: "",
 			wantErr: true,
 		},
 		{
 			name:    "nick with current nickname",
 			input:   "/nick david",
+			nick:    "david",
+			channel: "",
 			wantErr: true,
 		},
 		{
 			name:    "unknown command",
 			input:   "/unknown",
+			nick:    "david",
+			channel: "",
 			wantErr: true,
 		},
 		{
-			name:  "empty input",
-			input: "",
+			name:     "send message",
+			input:    "Hello everyone!",
+			nick:     "david",
+			channel:  "#cc",
+			expected: "PRIVMSG #cc :Hello everyone!\r\n",
 		},
 		{
-			name:  "whitespace input",
-			input: "   ",
+			name:     "send message with leading and trailing spaces",
+			input:    "  Hello everyone!  ",
+			nick:     "david",
+			channel:  "#cc",
+			expected: "PRIVMSG #cc :  Hello everyone!  \r\n",
+		},
+		{
+			name:     "send message with punctuation",
+			input:    "Hello! @everyone, how's it going?",
+			nick:     "david",
+			channel:  "#cc",
+			expected: "PRIVMSG #cc :Hello! @everyone, how's it going?\r\n",
+		},
+		{
+			name:     "send empty message",
+			input:    "",
+			nick:     "david",
+			channel:  "#cc",
+			expected: "",
+		},
+		{
+			name:     "send message with whitespace",
+			input:    "   ",
+			nick:     "david",
+			channel:  "#cc",
+			expected: "",
+		},
+		{
+			name:    "send message exceeding IRC length limit",
+			input:   strings.Repeat("a", 511),
+			nick:    "david",
+			channel: "#cc",
+			wantErr: true,
+		},
+		{
+			name:    "send message without being in a channel",
+			input:   "Hello everyone!",
+			nick:    "david",
+			channel: "",
+			wantErr: true,
 		},
 		{
 			name:    "input with embedded carriage return",
 			input:   "/join #cc\rQUIT",
+			nick:    "david",
+			channel: "",
 			wantErr: true,
 		},
 		{
 			name:    "input with embedded line feed",
 			input:   "/join #cc\nQUIT",
+			nick:    "david",
+			channel: "",
 			wantErr: true,
 		},
 		{
 			name:    "input with embedded CRLF",
 			input:   "/join #cc\r\nQUIT",
+			nick:    "david",
+			channel: "",
 			wantErr: true,
 		},
 		{
 			name:    "input with embedded null character",
 			input:   "/join #cc\x00",
+			nick:    "david",
+			channel: "",
 			wantErr: true,
 		},
 	}
@@ -167,12 +205,8 @@ func TestHandleInput(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			// Initialise a client.
 			var conn bytes.Buffer
-			client := NewClient(&conn, "david")
-
-			// Initialise the client's channel map.
-			for _, channel := range test.channels {
-				client.channels[channel] = true
-			}
+			client := NewClient(&conn, test.nick)
+			client.channel = test.channel
 
 			// Handle the user input.
 			err := client.HandleInput(test.input)
@@ -193,16 +227,14 @@ func TestHandleInput(t *testing.T) {
 				t.Errorf("expected output %q, got %q", test.expected, got)
 			}
 
-			// Validate that the number of joined channels has not changed.
-			if len(client.channels) != len(test.channels) {
-				t.Errorf("expected %d channels, got %d", len(test.channels), len(client.channels))
+			// Validate that the current nick remains unchanged.
+			if client.nick != test.nick {
+				t.Errorf("expected nick %q, got %q", test.nick, client.nick)
 			}
 
-			// Validate that all previously joined channels remain joined.
-			for _, channel := range test.channels {
-				if !client.channels[channel] {
-					t.Errorf("expected channel %q to remain joined", channel)
-				}
+			// Validate that the current channel remains joined.
+			if client.channel != test.channel {
+				t.Errorf("expected channel %q, got %q", test.channel, client.channel)
 			}
 		})
 	}
@@ -215,10 +247,10 @@ func TestHandleMessage(t *testing.T) {
 		message            string
 		nick               string
 		registered         bool
-		channels           []string
+		channel            string
 		expectedNick       string
 		expectedRegistered bool
-		expectedChannels   []string
+		expectedChannel    string
 		expectedOutput     string
 		wantErr            bool
 	}{
@@ -227,155 +259,30 @@ func TestHandleMessage(t *testing.T) {
 			message:            ":server 001 david :Welcome to IRC",
 			nick:               "david",
 			registered:         false,
+			channel:            "",
 			expectedNick:       "david",
 			expectedRegistered: true,
+			expectedChannel:    "",
 		},
 		{
 			name:               "registration updates nickname",
 			message:            ":server 001 JohnC :Welcome to IRC",
 			nick:               "david",
 			registered:         false,
+			channel:            "",
 			expectedNick:       "JohnC",
 			expectedRegistered: true,
-		},
-		{
-			name:         "notice",
-			message:      ":server NOTICE david :Welcome",
-			nick:         "david",
-			expectedNick: "david",
-		},
-		{
-			name:           "ping",
-			message:        "PING :irc.example.net",
-			nick:           "david",
-			expectedNick:   "david",
-			expectedOutput: "PONG :irc.example.net\r\n",
-		},
-		{
-			name:             "client joins channel",
-			message:          ":david!guest@localhost JOIN :#cc",
-			nick:             "david",
-			channels:         []string{},
-			expectedNick:     "david",
-			expectedChannels: []string{"#cc"},
-		},
-		{
-			name:             "client joins channel with different IRC casing",
-			message:          ":david!guest@localhost JOIN :#CC",
-			nick:             "david",
-			channels:         []string{},
-			expectedNick:     "david",
-			expectedChannels: []string{"#cc"},
-		},
-		{
-			name:             "client joins another channel",
-			message:          ":david!guest@localhost JOIN :#golang",
-			nick:             "david",
-			channels:         []string{"#cc"},
-			expectedNick:     "david",
-			expectedChannels: []string{"#cc", "#golang"},
-		},
-		{
-			name:               "another user joins channel",
-			message:            ":Alice!guest@localhost JOIN :#cc",
-			nick:               "david",
-			registered:         true,
-			expectedNick:       "david",
-			expectedRegistered: true,
-		},
-		{
-			name:             "client leaves channel",
-			message:          ":david!guest@localhost PART :#cc",
-			nick:             "david",
-			channels:         []string{"#cc"},
-			expectedNick:     "david",
-			expectedChannels: []string{},
-		},
-		{
-			name:             "client leaves channel with different IRC casing",
-			message:          ":david!guest@localhost PART :#CC",
-			nick:             "david",
-			channels:         []string{"#cc"},
-			expectedNick:     "david",
-			expectedChannels: []string{},
-		},
-		{
-			name:             "client leaves one of multiple channels",
-			message:          ":david!guest@localhost PART :#cc",
-			nick:             "david",
-			channels:         []string{"#cc", "#golang"},
-			expectedNick:     "david",
-			expectedChannels: []string{"#golang"},
-		},
-		{
-			name:               "another user leaves channel",
-			message:            ":Alice!guest@localhost PART :#cc",
-			nick:               "david",
-			registered:         true,
-			channels:           []string{"#cc"},
-			expectedNick:       "david",
-			expectedRegistered: true,
-			expectedChannels:   []string{"#cc"},
-		},
-		{
-			name:         "client changes nickname",
-			message:      ":david!guest@localhost NICK :JohnC",
-			nick:         "david",
-			expectedNick: "JohnC",
-		},
-		{
-			name:               "client changes nickname with different IRC casing",
-			message:            ":DAVID!guest@localhost NICK :JohnC",
-			nick:               "david",
-			registered:         true,
-			expectedNick:       "JohnC",
-			expectedRegistered: true,
-		},
-		{
-			name:               "another user changes nickname",
-			message:            ":Alice!guest@localhost NICK :JohnC",
-			nick:               "david",
-			registered:         true,
-			expectedNick:       "david",
-			expectedRegistered: true,
-		},
-		{
-			name:               "no such channel removes channel",
-			message:            ":server 403 david #cc :No such channel",
-			nick:               "david",
-			registered:         true,
-			channels:           []string{"#cc"},
-			expectedNick:       "david",
-			expectedRegistered: true,
-			expectedChannels:   []string{},
-		},
-		{
-			name:               "not on channel removes channel",
-			message:            ":server 442 david #cc :You're not on that channel",
-			nick:               "david",
-			registered:         true,
-			channels:           []string{"#cc"},
-			expectedNick:       "david",
-			expectedRegistered: true,
-			expectedChannels:   []string{},
-		},
-		{
-			name:               "numeric message preserves unrelated channels",
-			message:            ":server 403 david #cc :No such channel",
-			nick:               "david",
-			registered:         true,
-			channels:           []string{"#cc", "#golang"},
-			expectedNick:       "david",
-			expectedChannels:   []string{"#golang"},
-			expectedRegistered: true,
+			expectedChannel:    "",
 		},
 		{
 			name:               "welcome without prefix",
 			message:            "001 david :Welcome",
 			nick:               "david",
 			registered:         false,
+			channel:            "",
 			expectedNick:       "david",
 			expectedRegistered: false,
+			expectedChannel:    "",
 			wantErr:            true,
 		},
 		{
@@ -383,107 +290,333 @@ func TestHandleMessage(t *testing.T) {
 			message:            ":server 001 david",
 			nick:               "david",
 			registered:         false,
+			channel:            "",
 			expectedNick:       "david",
 			expectedRegistered: false,
+			expectedChannel:    "",
 			wantErr:            true,
 		},
 		{
-			name:               "notice with incorrect parameter count",
-			message:            ":server NOTICE david",
+			name:               "ping",
+			message:            "PING :irc.example.net",
 			nick:               "david",
-			registered:         false,
+			registered:         true,
+			channel:            "",
 			expectedNick:       "david",
-			expectedRegistered: false,
-			wantErr:            true,
+			expectedRegistered: true,
+			expectedChannel:    "",
+			expectedOutput:     "PONG :irc.example.net\r\n",
 		},
 		{
 			name:               "ping with incorrect parameter count",
 			message:            "PING",
 			nick:               "david",
-			registered:         false,
+			registered:         true,
+			channel:            "",
 			expectedNick:       "david",
-			expectedRegistered: false,
+			expectedRegistered: true,
+			expectedChannel:    "",
 			wantErr:            true,
+		},
+		{
+			name:               "client joins channel",
+			message:            ":david!guest@localhost JOIN :#cc",
+			nick:               "david",
+			registered:         true,
+			channel:            "",
+			expectedNick:       "david",
+			expectedRegistered: true,
+			expectedChannel:    "#cc",
+		},
+		{
+			name:               "client with different IRC casing joins channel",
+			message:            ":DAVID!guest@localhost JOIN :#cc",
+			nick:               "david",
+			registered:         true,
+			channel:            "",
+			expectedNick:       "david",
+			expectedRegistered: true,
+			expectedChannel:    "#cc",
+		},
+		{
+			name:               "another user joins channel",
+			message:            ":Alice!guest@localhost JOIN :#cc",
+			nick:               "david",
+			registered:         true,
+			channel:            "",
+			expectedNick:       "david",
+			expectedChannel:    "",
+			expectedRegistered: true,
 		},
 		{
 			name:               "join without prefix",
 			message:            "JOIN :#cc",
 			nick:               "david",
-			registered:         false,
+			registered:         true,
+			channel:            "",
 			expectedNick:       "david",
-			expectedRegistered: false,
+			expectedRegistered: true,
+			expectedChannel:    "",
 			wantErr:            true,
 		},
 		{
 			name:               "join without channel",
 			message:            ":david!guest@localhost JOIN",
 			nick:               "david",
-			registered:         false,
+			registered:         true,
+			channel:            "",
 			expectedNick:       "david",
-			expectedRegistered: false,
+			expectedRegistered: true,
+			expectedChannel:    "",
 			wantErr:            true,
 		},
 		{
 			name:               "join with too many parameters",
 			message:            ":david!guest@localhost JOIN #cc #golang",
 			nick:               "david",
-			registered:         false,
+			registered:         true,
+			channel:            "",
 			expectedNick:       "david",
-			expectedRegistered: false,
+			expectedRegistered: true,
+			expectedChannel:    "",
 			wantErr:            true,
+		},
+		{
+			name:               "client leaves channel",
+			message:            ":david!guest@localhost PART :#cc",
+			nick:               "david",
+			registered:         true,
+			channel:            "#cc",
+			expectedNick:       "david",
+			expectedRegistered: true,
+			expectedChannel:    "",
+		},
+		{
+			name:               "client with different IRC leaves channel",
+			message:            ":DAVID!guest@localhost PART :#cc",
+			nick:               "david",
+			registered:         true,
+			channel:            "#cc",
+			expectedNick:       "david",
+			expectedRegistered: true,
+			expectedChannel:    "",
+		},
+		{
+			name:               "client leaves channel with different IRC",
+			message:            ":david!guest@localhost PART :#CC",
+			nick:               "david",
+			registered:         true,
+			channel:            "#cc",
+			expectedNick:       "david",
+			expectedRegistered: true,
+			expectedChannel:    "",
+		},
+		{
+			name:               "another user leaves channel",
+			message:            ":Alice!guest@localhost PART :#cc",
+			nick:               "david",
+			registered:         true,
+			channel:            "#cc",
+			expectedNick:       "david",
+			expectedRegistered: true,
+			expectedChannel:    "#cc",
 		},
 		{
 			name:               "part without prefix",
 			message:            "PART :#cc",
 			nick:               "david",
-			registered:         false,
+			registered:         true,
+			channel:            "",
 			expectedNick:       "david",
-			expectedRegistered: false,
+			expectedRegistered: true,
+			expectedChannel:    "",
 			wantErr:            true,
 		},
 		{
 			name:               "part without channel",
 			message:            ":david!guest@localhost PART",
 			nick:               "david",
-			registered:         false,
+			registered:         true,
+			channel:            "",
 			expectedNick:       "david",
-			expectedRegistered: false,
+			expectedRegistered: true,
+			expectedChannel:    "",
 			wantErr:            true,
 		},
 		{
 			name:               "part with too many parameters",
 			message:            ":david!guest@localhost PART #cc extra another",
 			nick:               "david",
-			registered:         false,
+			registered:         true,
+			channel:            "",
 			expectedNick:       "david",
-			expectedRegistered: false,
+			expectedRegistered: true,
+			expectedChannel:    "",
 			wantErr:            true,
+		},
+		{
+			name:               "client changes nickname",
+			message:            ":david!guest@localhost NICK :JohnC",
+			nick:               "david",
+			registered:         true,
+			channel:            "",
+			expectedNick:       "JohnC",
+			expectedRegistered: true,
+			expectedChannel:    "",
+		},
+		{
+			name:               "client changes nickname with different IRC casing",
+			message:            ":DAVID!guest@localhost NICK :JohnC",
+			nick:               "david",
+			registered:         true,
+			channel:            "",
+			expectedNick:       "JohnC",
+			expectedRegistered: true,
+			expectedChannel:    "",
+		},
+		{
+			name:               "another user changes nickname",
+			message:            ":Alice!guest@localhost NICK :JohnC",
+			nick:               "david",
+			registered:         true,
+			channel:            "",
+			expectedNick:       "david",
+			expectedRegistered: true,
+			expectedChannel:    "",
 		},
 		{
 			name:               "nick without prefix",
 			message:            "NICK :JohnC",
 			nick:               "david",
-			registered:         false,
+			registered:         true,
+			channel:            "",
 			expectedNick:       "david",
-			expectedRegistered: false,
+			expectedRegistered: true,
+			expectedChannel:    "",
 			wantErr:            true,
 		},
 		{
 			name:               "nick without new nickname",
 			message:            ":david!guest@localhost NICK",
 			nick:               "david",
-			registered:         false,
+			registered:         true,
+			channel:            "",
 			expectedNick:       "david",
-			expectedRegistered: false,
+			expectedRegistered: true,
+			expectedChannel:    "",
 			wantErr:            true,
+		},
+		{
+			name:               "notice",
+			message:            ":server NOTICE david :Welcome",
+			nick:               "david",
+			registered:         true,
+			channel:            "",
+			expectedNick:       "david",
+			expectedRegistered: true,
+			expectedChannel:    "",
+		},
+		{
+			name:               "notice without prefix",
+			message:            ":NOTICE david :Welcome",
+			nick:               "david",
+			registered:         true,
+			channel:            "",
+			expectedNick:       "david",
+			expectedRegistered: true,
+			expectedChannel:    "",
+		},
+		{
+			name:               "notice with incorrect parameter count",
+			message:            ":server NOTICE david",
+			nick:               "david",
+			registered:         true,
+			channel:            "",
+			expectedNick:       "david",
+			expectedRegistered: true,
+			expectedChannel:    "",
+			wantErr:            true,
+		},
+		{
+			name:               "private message",
+			message:            ":server PRIVMSG david :Welcome",
+			nick:               "david",
+			registered:         true,
+			channel:            "",
+			expectedNick:       "david",
+			expectedRegistered: true,
+			expectedChannel:    "",
+		},
+		{
+			name:               "private message without prefix",
+			message:            ":PRIVMSG david :Welcome",
+			nick:               "david",
+			registered:         true,
+			channel:            "",
+			expectedNick:       "david",
+			expectedRegistered: true,
+			expectedChannel:    "",
+		},
+		{
+			name:               "private message with incorrect parameter count",
+			message:            ":server PRIVMSG david",
+			nick:               "david",
+			registered:         true,
+			channel:            "",
+			expectedNick:       "david",
+			expectedRegistered: true,
+			expectedChannel:    "",
+			wantErr:            true,
+		},
+		{
+			name:               "no such channel removes channel",
+			message:            ":server 403 david #cc :No such channel",
+			nick:               "david",
+			registered:         true,
+			channel:            "#cc",
+			expectedNick:       "david",
+			expectedRegistered: true,
+			expectedChannel:    "",
+		},
+		{
+			name:               "no such channel preserves unrelated channels",
+			message:            ":server 403 david #cc :No such channel",
+			nick:               "david",
+			registered:         true,
+			channel:            "#golang",
+			expectedNick:       "david",
+			expectedRegistered: true,
+			expectedChannel:    "#golang",
+		},
+		{
+			name:               "not on channel removes channel",
+			message:            ":server 442 david #cc :You're not on that channel",
+			nick:               "david",
+			registered:         true,
+			channel:            "#cc",
+			expectedNick:       "david",
+			expectedRegistered: true,
+			expectedChannel:    "",
+		},
+		{
+			name:               "not on channel preserves unrelated channels",
+			message:            ":server 442 david #cc :You're not on that channel",
+			nick:               "david",
+			registered:         true,
+			channel:            "#golang",
+			expectedNick:       "david",
+			expectedRegistered: true,
+			expectedChannel:    "#golang",
 		},
 		{
 			name:               "numeric message with unexpected nickname",
 			message:            ":server 403 Alice #cc :No such channel",
 			nick:               "david",
 			registered:         true,
+			channel:            "",
 			expectedNick:       "david",
 			expectedRegistered: true,
+			expectedChannel:    "",
 			wantErr:            true,
 		},
 		{
@@ -491,8 +624,10 @@ func TestHandleMessage(t *testing.T) {
 			message:            ":server 403 david #cc",
 			nick:               "david",
 			registered:         true,
+			channel:            "",
 			expectedNick:       "david",
 			expectedRegistered: true,
+			expectedChannel:    "",
 			wantErr:            true,
 		},
 	}
@@ -504,11 +639,7 @@ func TestHandleMessage(t *testing.T) {
 			var conn bytes.Buffer
 			client := NewClient(&conn, test.nick)
 			client.registered = test.registered
-
-			// Initialise the client's channel map.
-			for _, channel := range test.channels {
-				client.channels[channel] = true
-			}
+			client.channel = test.channel
 
 			// Parse the IRC message.
 			msg, err := ParseMessage(test.message)
@@ -530,11 +661,6 @@ func TestHandleMessage(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 
-			// Validate that the expected IRC command was sent.
-			if got := conn.String(); got != test.expectedOutput {
-				t.Errorf("expected output %q, got %q", test.expectedOutput, got)
-			}
-
 			// Validate the client's nickname.
 			if client.nick != test.expectedNick {
 				t.Errorf("expected nick %q, got %q", test.expectedNick, client.nick)
@@ -545,16 +671,14 @@ func TestHandleMessage(t *testing.T) {
 				t.Errorf("expected registered %v, got %v", test.expectedRegistered, client.registered)
 			}
 
-			// Validate the number of channels the client has joined.
-			if len(client.channels) != len(test.expectedChannels) {
-				t.Errorf("expected %d channels, got %d", len(test.expectedChannels), len(client.channels))
+			// Validate the client's joined channel.
+			if client.channel != test.expectedChannel {
+				t.Errorf("expected channel %q, got %q", test.expectedChannel, client.channel)
 			}
 
-			// Validate the channels the client has joined.
-			for _, channel := range test.expectedChannels {
-				if !client.channels[channel] {
-					t.Errorf("expected channel %q to be joined", channel)
-				}
+			// Validate that the expected IRC command was sent.
+			if got := conn.String(); got != test.expectedOutput {
+				t.Errorf("expected output %q, got %q", test.expectedOutput, got)
 			}
 		})
 	}
