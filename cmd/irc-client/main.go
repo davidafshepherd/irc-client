@@ -99,7 +99,7 @@ func main() {
 		// Handle a user input.
 		case input := <-inputs:
 			if err := client.HandleInput(input); err != nil {
-				log.Printf("Failed to handle user input: %v", err)
+				log.Print(err)
 			}
 
 		// Handle an IRC message.

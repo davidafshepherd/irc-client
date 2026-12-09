@@ -3,6 +3,7 @@ package irc
 import (
 	"fmt"
 	"io"
+	"log"
 	"strings"
 )
 
@@ -11,7 +12,7 @@ type Client struct {
 	conn       io.Writer
 	nick       string
 	registered bool
-	channels   map[string]bool
+	channel    string
 }
 
 // NewClient creates an IRC client.
@@ -20,7 +21,7 @@ func NewClient(conn io.Writer, nick string) *Client {
 		conn:       conn,
 		nick:       nick,
 		registered: false,
-		channels:   make(map[string]bool),
+		channel:    "",
 	}
 }
 
@@ -67,14 +68,14 @@ func (c *Client) HandleInput(input string) error {
 			return fmt.Errorf("usage: /join <channel>")
 		}
 
+		if c.channel != "" {
+			return fmt.Errorf("already joined %s; use /part first", c.channel)
+		}
+
 		channel := fields[1]
 
 		if !IsValidChannel(channel) {
 			return fmt.Errorf("invalid IRC channel: %q", channel)
-		}
-
-		if c.channels[normaliseIRC(channel)] {
-			return fmt.Errorf("already joined %s", channel)
 		}
 
 		if err := c.send("JOIN " + channel); err != nil {
@@ -83,21 +84,15 @@ func (c *Client) HandleInput(input string) error {
 
 	// Handle the part command.
 	case "/part":
-		if len(fields) != 2 {
-			return fmt.Errorf("usage: /part <channel>")
+		if len(fields) != 1 {
+			return fmt.Errorf("usage: /part")
 		}
 
-		channel := fields[1]
-
-		if !IsValidChannel(channel) {
-			return fmt.Errorf("invalid IRC channel: %q", channel)
+		if c.channel == "" {
+			return fmt.Errorf("not currently in a channel")
 		}
 
-		if !c.channels[normaliseIRC(channel)] {
-			return fmt.Errorf("not currently in %s", channel)
-		}
-
-		if err := c.send("PART " + channel); err != nil {
+		if err := c.send("PART " + c.channel); err != nil {
 			return err
 		}
 
@@ -121,9 +116,21 @@ func (c *Client) HandleInput(input string) error {
 			return err
 		}
 
-	// Handle unknown commands.
+	// Handle unknown commands and sending messages.
 	default:
-		return fmt.Errorf("unknown command: %q", fields[0])
+		if strings.HasPrefix(input, "/") {
+			return fmt.Errorf("unknown command: %s", fields[0])
+		}
+
+		if c.channel == "" {
+			return fmt.Errorf("not currently in a channel")
+		}
+
+		if err := c.send("PRIVMSG " + c.channel + " :" + input); err != nil {
+			return err
+		}
+
+		fmt.Printf("[PRIVMSG] %s -> %s: %s\n", c.nick, c.channel, input)
 	}
 
 	return nil
@@ -195,7 +202,7 @@ func (c *Client) HandleMessage(msg Message) error {
 		}
 
 		if equalIRC(c.nick, nick) {
-			c.channels[normaliseIRC(channel)] = true
+			c.channel = channel
 		}
 
 		fmt.Printf("[JOIN] %s joined %s\n", nick, channel)
@@ -221,8 +228,8 @@ func (c *Client) HandleMessage(msg Message) error {
 			return fmt.Errorf("invalid PART: nickname cannot be empty")
 		}
 
-		if equalIRC(c.nick, nick) {
-			delete(c.channels, normaliseIRC(channel))
+		if equalIRC(c.nick, nick) && equalIRC(c.channel, channel) {
+			c.channel = ""
 		}
 
 		if len(msg.Params) == 2 && msg.Params[1] != "" {
@@ -282,7 +289,33 @@ func (c *Client) HandleMessage(msg Message) error {
 
 		fmt.Printf("[NOTICE] %s -> %s: %s\n", origin, target, text)
 
-		// Handle a numeric message.
+	// Handle a PRIVMSG message.
+	case msg.Command == "PRIVMSG":
+		log.Print("test")
+
+		if len(msg.Params) != 2 {
+			return fmt.Errorf("invalid PRIVMSG: expected 2 parameters, got %d", len(msg.Params))
+		}
+
+		origin := extractNick(msg.Prefix)
+		target := msg.Params[0]
+		text := msg.Params[1]
+
+		if origin == "" {
+			origin = "server"
+		}
+
+		if target == "" {
+			return fmt.Errorf("invalid PRIVMSG: target cannot be empty")
+		}
+
+		if text == "" {
+			return fmt.Errorf("invalid PRIVMSG: text cannot be empty")
+		}
+
+		fmt.Printf("[PRIVMSG] %s -> %s: %s\n", origin, target, text)
+
+	// Handle a numeric message.
 	case isNumericCommand(msg.Command):
 		if msg.Prefix == "" {
 			return fmt.Errorf("invalid %s: prefix cannot be empty", msg.Command)
@@ -293,14 +326,14 @@ func (c *Client) HandleMessage(msg Message) error {
 		}
 
 		if msg.Params[0] == "" {
-			return fmt.Errorf("invalid %s: nickname cannot be empty", msg.Command)
+			return fmt.Errorf("invalid %s: target cannot be empty", msg.Command)
 		}
 
 		if (!c.registered && msg.Params[0] != "*") || (c.registered && !equalIRC(c.nick, msg.Params[0])) {
-			return fmt.Errorf("invalid %s: unexpected nickname %q", msg.Command, msg.Params[0])
+			return fmt.Errorf("invalid %s: unexpected target %q", msg.Command, msg.Params[0])
 		}
 
-		// Handle an ERR_NOSUCHCHANNEL and ERR_NOTONCHANNEL message.
+		// Handle an ERR_NOSUCHCHANNEL or ERR_NOTONCHANNEL message.
 		if msg.Command == "403" || msg.Command == "442" {
 			if len(msg.Params) != 3 {
 				return fmt.Errorf("invalid %s: expected 3 parameters, got %d", msg.Command, len(msg.Params))
@@ -311,10 +344,12 @@ func (c *Client) HandleMessage(msg Message) error {
 			}
 
 			if msg.Params[2] == "" {
-				return fmt.Errorf("invalid %s: message cannot be empty", msg.Command)
+				return fmt.Errorf("invalid %s: info cannot be empty", msg.Command)
 			}
 
-			delete(c.channels, msg.Params[1])
+			if equalIRC(c.channel, msg.Params[1]) {
+				c.channel = ""
+			}
 		}
 
 		fmt.Printf("[%s] %s\n", msg.Command, strings.Join(msg.Params[1:], " "))
