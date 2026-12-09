@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -99,6 +100,9 @@ func main() {
 		// Handle a user input.
 		case input := <-inputs:
 			if err := client.HandleInput(input); err != nil {
+				if errors.Is(err, irc.ErrQuit) {
+					return
+				}
 				log.Print(err)
 			}
 

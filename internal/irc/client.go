@@ -1,11 +1,14 @@
 package irc
 
 import (
+	"errors"
 	"fmt"
 	"io"
-	"log"
 	"strings"
 )
+
+// Custom error used to signal the client to terminate gracefully.
+var ErrQuit = errors.New("quit requested")
 
 // Client represents an IRC client.
 type Client struct {
@@ -116,6 +119,30 @@ func (c *Client) HandleInput(input string) error {
 			return err
 		}
 
+	// Handle the quit command.
+	case "/quit":
+		if len(fields) < 1 {
+			return fmt.Errorf("usage: /quit <message>")
+		}
+
+		message := ""
+		if 1 < len(fields) {
+			message = strings.TrimPrefix(input, fields[0])
+			message = strings.TrimSpace(message)
+		}
+
+		if message != "" {
+			if err := c.send("QUIT :" + message); err != nil {
+				return err
+			}
+		} else {
+			if err := c.send("QUIT"); err != nil {
+				return err
+			}
+		}
+
+		return ErrQuit
+
 	// Handle unknown commands and sending messages.
 	default:
 		if strings.HasPrefix(input, "/") {
@@ -213,7 +240,7 @@ func (c *Client) HandleMessage(msg Message) error {
 			return fmt.Errorf("invalid PART: prefix cannot be empty")
 		}
 
-		if len(msg.Params) < 1 || 2 < len(msg.Params) {
+		if len(msg.Params) != 1 && len(msg.Params) != 2 {
 			return fmt.Errorf("invalid PART: expected 1 or 2 parameters, got %d", len(msg.Params))
 		}
 
@@ -291,8 +318,6 @@ func (c *Client) HandleMessage(msg Message) error {
 
 	// Handle a PRIVMSG message.
 	case msg.Command == "PRIVMSG":
-		log.Print("test")
-
 		if len(msg.Params) != 2 {
 			return fmt.Errorf("invalid PRIVMSG: expected 2 parameters, got %d", len(msg.Params))
 		}
@@ -314,6 +339,28 @@ func (c *Client) HandleMessage(msg Message) error {
 		}
 
 		fmt.Printf("[PRIVMSG] %s -> %s: %s\n", origin, target, text)
+
+	// Handle a QUIT message.
+	case msg.Command == "QUIT":
+		if msg.Prefix == "" {
+			return fmt.Errorf("invalid QUIT: prefix cannot be empty")
+		}
+
+		if 1 < len(msg.Params) {
+			return fmt.Errorf("invalid QUIT: expected 0 or 1 parameters, got %d", len(msg.Params))
+		}
+
+		nick := extractNick(msg.Prefix)
+
+		if nick == "" {
+			return fmt.Errorf("invalid QUIT: nickname cannot be empty")
+		}
+
+		if len(msg.Params) == 1 && msg.Params[0] != "" {
+			fmt.Printf("[QUIT] %s has left IRC (%s)\n", nick, msg.Params[0])
+		} else {
+			fmt.Printf("[QUIT] %s has left IRC\n", nick)
+		}
 
 	// Handle a numeric message.
 	case isNumericCommand(msg.Command):
